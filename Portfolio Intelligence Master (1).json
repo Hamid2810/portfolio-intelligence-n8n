@@ -1,0 +1,723 @@
+{
+  "name": "Portfolio Intelligence Master",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -272,
+        -224
+      ],
+      "id": "1b05fa94-ffed-4865-9617-470903b111dc",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "1yMd4lpSjdPIsV9Ea2D-FOor44gb1XZ8vctoxT56m_l4",
+          "mode": "list",
+          "cachedResultName": "Portfolio Intelligence Master",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yMd4lpSjdPIsV9Ea2D-FOor44gb1XZ8vctoxT56m_l4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Portfolio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yMd4lpSjdPIsV9Ea2D-FOor44gb1XZ8vctoxT56m_l4/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -272,
+        0
+      ],
+      "id": "b62b008a-85b1-45f7-8b0d-708e89256f84",
+      "name": "Get row(s) in sheet",
+      "credentials": {
+        "googleApi": {
+          "id": "fS36zPfyyGB7SXJb",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst result = items.map(item => {\n  return {\n    json: {\n      ticker: item.json.Ticker\n    }\n  };\n});\n\nreturn result;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -272,
+        176
+      ],
+      "id": "159ce3f1-d381-48cf-95f4-26c7d822b7b4",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "url": "https://finnhub.io/api/v1/quote",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "symbol",
+              "value": "={{ $json.ticker }}"
+            },
+            {
+              "name": "token",
+              "value": "d5aiej1r01qh7ajh69ggd5aiej1r01qh7ajh69h0"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -32,
+        -160
+      ],
+      "id": "b3f43f4d-8e5d-4289-9423-ff2217479ce6",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "url": "https://finnhub.io/api/v1/stock/metric",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "symbol",
+              "value": "={{ $json.ticker }}"
+            },
+            {
+              "name": "metric",
+              "value": "all"
+            },
+            {
+              "name": "token",
+              "value": "d5aiej1r01qh7ajh69ggd5aiej1r01qh7ajh69h0"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -32,
+        208
+      ],
+      "id": "580b4275-cff2-448f-bfce-1f0867716041",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        224,
+        208
+      ],
+      "id": "128f622f-83c4-4ae6-949e-4d72b30190be",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get merged data\nconst items = $input.all();\n\n// Get portfolio data\nconst portfolioData = $('Get row(s) in sheet').all();\n\n// Calculate portfolio totals\nlet totalValue = 0;\nlet bestPerformer = { ticker: '', pnl: -Infinity };\nlet worstPerformer = { ticker: '', pnl: Infinity };\nlet alertCount = 0;\n\nconst stockResults = items.map((item, index) => {\n  \n  let currentPrice = 0;\n  let metrics = {};\n  \n  if (item.json.c) currentPrice = item.json.c;\n  if (item.json.metric) metrics = item.json.metric;\n  \n  const codeItems = $('Code in JavaScript').all();\n  const ticker = codeItems[index]?.json?.ticker || `STOCK_${index + 1}`;\n  \n  // Portfolio metrics\n  const portfolio = portfolioData[index].json;\n  const quantity = parseFloat(portfolio.Quantity) || 0;\n  const entryPrice = parseFloat(portfolio.Entry_Price) || 0;\n  const marketValue = quantity * currentPrice;\n  const costBasis = quantity * entryPrice;\n  const pnl = marketValue - costBasis;\n  const pnlPercent = costBasis > 0 ? (pnl / costBasis) * 100 : 0;\n  \n  totalValue += marketValue;\n  \n  // Track best/worst\n  if (pnlPercent > bestPerformer.pnl) {\n    bestPerformer = { ticker, pnl: pnlPercent };\n  }\n  if (pnlPercent < worstPerformer.pnl) {\n    worstPerformer = { ticker, pnl: pnlPercent };\n  }\n  \n  // DCF Calculation\n  const growthRate = 0.08;\n  const terminalGrowth = 0.03;\n  const wacc = 0.09;\n  const years = 5;\n  \n  const revenuePerShare = metrics.revenuePerShareAnnual || 0;\n  const fcfMargin = 0.15;\n  const currentFCF = revenuePerShare * fcfMargin;\n  \n  let dcfValue = 0;\n  \n  if (currentFCF > 0 && wacc > terminalGrowth) {\n    for (let year = 1; year <= years; year++) {\n      const projectedFCF = currentFCF * Math.pow(1 + growthRate, year);\n      dcfValue += projectedFCF / Math.pow(1 + wacc, year);\n    }\n    \n    const year5FCF = currentFCF * Math.pow(1 + growthRate, years);\n    const terminalFCF = year5FCF * (1 + terminalGrowth);\n    const terminalValue = terminalFCF / (wacc - terminalGrowth);\n    dcfValue += terminalValue / Math.pow(1 + wacc, years);\n  }\n  \n  const valuationGap = currentPrice > 0 \n    ? ((dcfValue - currentPrice) / currentPrice) * 100 \n    : 0;\n  \n  // Relative Valuation\n  const pe = metrics.peNormalizedAnnual || 0;\n  const pegRatio = pe > 0 ? pe / (growthRate * 100) : 0;\n  const pbRatio = metrics.pbAnnual || 0;\n  \n  // Value Score\n  let valueScore = 0;\n  let scoreCount = 0;\n  \n  if (pegRatio > 0) {\n    valueScore += pegRatio < 1 ? 100 : (pegRatio < 2 ? 50 : 20);\n    scoreCount++;\n  }\n  if (valuationGap !== 0) {\n    valueScore += valuationGap > 20 ? 100 : (valuationGap > 0 ? 70 : 30);\n    scoreCount++;\n  }\n  valueScore = scoreCount > 0 ? valueScore / scoreCount : 0;\n  \n  // Recommendation\n  let recommendation = \"HOLD\";\n  if (valuationGap > 20) recommendation = \"STRONG BUY\";\n  else if (valuationGap > 10) recommendation = \"BUY\";\n  else if (valuationGap < -20) recommendation = \"SELL\";\n  else if (valuationGap < -10) recommendation = \"REDUCE\";\n  \n  // Count alerts\n  if (recommendation === \"STRONG BUY\" || recommendation === \"SELL\") {\n    alertCount++;\n  }\n  \n  // Sentiment\n  let sentiment = \"NEUTRAL\";\n  if (valueScore >= 70) sentiment = \"BULLISH\";\n  else if (valueScore >= 55) sentiment = \"POSITIVE\";\n  else if (valueScore < 40) sentiment = \"BEARISH\";\n  else if (valueScore < 50) sentiment = \"NEGATIVE\";\n  \n  return {\n    portfolio: {\n      Ticker: ticker,\n      Quantity: quantity,\n      Entry_Price: entryPrice.toFixed(2),\n      Current_Price: Number(currentPrice).toFixed(2),\n      Market_Value: marketValue.toFixed(2),\n      PnL: pnl.toFixed(2),\n      PnL_Percent: (pnlPercent / 100).toFixed(4)\n    },\n    analysis: {\n      Date: new Date().toISOString().split('T')[0],\n      Ticker: ticker,\n      Current_Price: Number(currentPrice).toFixed(2),\n      DCF_Value: Number(dcfValue).toFixed(2),\n      Valuation_Gap_Pct: Number(valuationGap/100).toFixed(4),\n      Recommendation: recommendation,\n      Risk_Score: Number(100 - valueScore).toFixed(1),\n      Sentiment: sentiment,\n      PEG_Ratio: Number(pegRatio).toFixed(2),\n      Price_to_Book: Number(pbRatio).toFixed(2),\n      PE_Ratio: Number(pe).toFixed(2)\n    }\n  };\n});\n\n// Create outputs - EXACT column names from your sheets\nconst results = [];\n\n// Portfolio rows - 7 columns (NO output_type)\nstockResults.forEach(stock => {\n  results.push({\n    json: {\n      output_type: \"portfolio\",\n      Ticker: stock.portfolio.Ticker,\n      Quantity: stock.portfolio.Quantity,\n      Entry_Price: stock.portfolio.Entry_Price,\n      Current_Price: stock.portfolio.Current_Price,\n      Market_Value: stock.portfolio.Market_Value,\n      PnL: stock.portfolio.PnL,\n      PnL_Percent: stock.portfolio.PnL_Percent\n    }\n  });\n});\n\n// Stock analysis rows - 11 columns (includes Date, uses Valuation_Gap_Pct)\nstockResults.forEach(stock => {\n  results.push({\n    json: {\n      output_type: \"stock_analysis\",\n      Date: stock.analysis.Date,\n      Ticker: stock.analysis.Ticker,\n      Current_Price: stock.analysis.Current_Price,\n      DCF_Value: stock.analysis.DCF_Value,\n      Valuation_Gap_Pct: stock.analysis.Valuation_Gap_Pct,\n      Recommendation: stock.analysis.Recommendation,\n      Risk_Score: stock.analysis.Risk_Score,\n      Sentiment: stock.analysis.Sentiment,\n      PEG_Ratio: stock.analysis.PEG_Ratio,\n      Price_to_Book: stock.analysis.Price_to_Book,\n      PE_Ratio: stock.analysis.PE_Ratio\n    }\n  });\n});\n\n// Daily metrics row - 6 columns (uses Daily_Return_Pct, NOT Daily_Return_Percent)\nresults.push({\n  json: {\n    output_type: \"daily_metrics\",\n    Date: new Date().toISOString().split('T')[0],\n    Portfolio_Value: totalValue.toFixed(2),\n    Daily_Return_Pct: \"0.00\",\n    Best_Performer: `${bestPerformer.ticker} (+${bestPerformer.pnl.toFixed(1)}%)`,\n    Worst_Performer: `${worstPerformer.ticker} (${worstPerformer.pnl.toFixed(1)}%)`,\n    Alert_Count: alertCount\n  }\n});\n\nreturn results;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        16
+      ],
+      "id": "d9cd0b06-41c5-49c6-ba95-98d1a5f02349",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.output_type }}",
+                    "rightValue": "portfolio",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "f588e441-03ea-44e0-8251-faa11ebfdec6"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "66205520-9e71-4614-b159-dfe2f4a250e0",
+                    "leftValue": "={{ $json.output_type }}",
+                    "rightValue": "stock_analysis",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "9b7056fd-6326-4885-8147-86e1b9b8b445",
+                    "leftValue": "={{ $json.output_type }}",
+                    "rightValue": "daily_metrics",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        192,
+        -240
+      ],
+      "id": "6e0b3feb-4d55-4d16-b6cb-095ffee21aa4",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1yMd4lpSjdPIsV9Ea2D-FOor44gb1XZ8vctoxT56m_l4",
+          "mode": "list",
+          "cachedResultName": "Portfolio Intelligence Master",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yMd4lpSjdPIsV9Ea2D-FOor44gb1XZ8vctoxT56m_l4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Portfolio",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yMd4lpSjdPIsV9Ea2D-FOor44gb1XZ8vctoxT56m_l4/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "Ticker"
+          ],
+          "schema": [
+            {
+              "id": "Ticker",
+              "displayName": "Ticker",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Quantity",
+              "displayName": "Quantity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Entry_Price",
+              "displayName": "Entry_Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Current_Price",
+              "displayName": "Current_Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Market_Value",
+              "displayName": "Market_Value",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PnL",
+              "displayName": "PnL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PnL_Percent",
+              "displayName": "PnL_Percent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "output_type",
+              "displayName": "output_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        496,
+        -304
+      ],
+      "id": "b6398555-e319-4af1-beff-f807c158c90d",
+      "name": "Append or update row in sheet",
+      "credentials": {
+        "googleApi": {
+          "id": "fS36zPfyyGB7SXJb",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1yMd4lpSjdPIsV9Ea2D-FOor44gb1XZ8vctoxT56m_l4",
+          "mode": "list",
+          "cachedResultName": "Portfolio Intelligence Master",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yMd4lpSjdPIsV9Ea2D-FOor44gb1XZ8vctoxT56m_l4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 638129156,
+          "mode": "list",
+          "cachedResultName": "Stock_Analysis",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yMd4lpSjdPIsV9Ea2D-FOor44gb1XZ8vctoxT56m_l4/edit#gid=638129156"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "Ticker"
+          ],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Ticker",
+              "displayName": "Ticker",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Current_Price",
+              "displayName": "Current_Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "DCF_Value",
+              "displayName": "DCF_Value",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Valuation_Gap_Pct",
+              "displayName": "Valuation_Gap_Pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recommendation",
+              "displayName": "Recommendation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Risk_Score",
+              "displayName": "Risk_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Sentiment",
+              "displayName": "Sentiment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PEG_Ratio",
+              "displayName": "PEG_Ratio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Price_to_Book",
+              "displayName": "Price_to_Book",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PE_Ratio",
+              "displayName": "PE_Ratio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        512,
+        -64
+      ],
+      "id": "756044da-f929-4c80-b9ed-3af0b930b53e",
+      "name": "Append or update row in sheet1",
+      "credentials": {
+        "googleApi": {
+          "id": "fS36zPfyyGB7SXJb",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1yMd4lpSjdPIsV9Ea2D-FOor44gb1XZ8vctoxT56m_l4",
+          "mode": "list",
+          "cachedResultName": "Portfolio Intelligence Master",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yMd4lpSjdPIsV9Ea2D-FOor44gb1XZ8vctoxT56m_l4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 524692550,
+          "mode": "list",
+          "cachedResultName": "Daily_Metrics",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yMd4lpSjdPIsV9Ea2D-FOor44gb1XZ8vctoxT56m_l4/edit#gid=524692550"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "Date"
+          ],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Portfolio_Value",
+              "displayName": "Portfolio_Value",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Daily_Return_Pct",
+              "displayName": "Daily_Return_Pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Best_Performer",
+              "displayName": "Best_Performer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Worst_Performer",
+              "displayName": "Worst_Performer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Alert_Count",
+              "displayName": "Alert_Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        512,
+        192
+      ],
+      "id": "5ea740c3-4487-4c79-99e9-e07fd879bc8e",
+      "name": "Append or update row in sheet2",
+      "credentials": {
+        "googleApi": {
+          "id": "fS36zPfyyGB7SXJb",
+          "name": "Google Service Account account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Append or update row in sheet1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Append or update row in sheet2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "8bbfb930-0b6c-46c1-b484-9dbf83bd6d38",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "082ad98fccf3d1e91bf3e2f00ae43e0804e426ffcd49215141635a96d4884ffc"
+  },
+  "id": "uddWviML39lwmbgs",
+  "tags": []
+}
