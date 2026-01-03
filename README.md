@@ -41,15 +41,15 @@ Manual Trigger → Portfolio Data Extraction → API Data Fetch (parallel)
 → Data Merge → Financial Calculations → Multi-Sheet Output
 
 ### Portfolio Holdings & Performance
-![Portfolio Tab](portfolio-tab.png)
+![Portfolio Tab](Portfolio_tab.png)
 *Live tracking of 10 equity positions with entry prices, current values, and PnL metrics*
 
 ### DCF Valuation & Investment Recommendations  
-![Stock Analysis Tab](stock-analysis-tab.png)
+![Stock Analysis Tab](Stock_Analysis_Tab.png)
 *Intrinsic value calculations with buy/sell signals based on valuation gaps*
 
 ### Daily Portfolio Summary
-![Daily Metrics Tab](daily-metrics-tab.png)
+![Daily Metrics Tab](Daily_Metrics_Tab.png)
 *Aggregated portfolio value, best/worst performers, and alert count*
 
 ## Financial Methodology
